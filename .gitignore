@@ -1,0 +1,35 @@
+# Environment
+.venv/
+uv.lock
+
+# Build artifacts
+*.o
+*.a
+lib/*.o
+lib/*.a
+CalcPhys
+CalcFlavorful
+CalcGen
+CalcHiggs
+CalcHybrid
+CalcHMSSM
+CalcMSSM
+CalcInert
+CalcLH
+Demo
+
+# Dependencies (large, compiled locally)
+deps/
+SusHi-1.7.0/
+
+# Output (results, plots, logs)
+output/
+
+# Reference data (ATLAS ntuples/CSVs, too large for git)
+data/
+
+# Misc
+__pycache__/
+*.pyc
+*.lha
+.claude/
