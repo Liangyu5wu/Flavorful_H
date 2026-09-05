@@ -22,11 +22,26 @@ Instead of activating, you can prefix any command with `uv run`:
 | Path | How to get it | Needed for |
 |---|---|---|
 | `lib/`, `CalcPhys`, `CalcFlavorful` | `make scans` (or `source setup.sh`) | everything |
-| `deps/lhapdf/`, `SusHi-1.7.0/` | build separately, then `source setup.sh` links SusHi | `run_xsec.py` only |
+| `deps/lhapdf/`, `SusHi-1.7.0/` | `./setup_deps.sh` (one-off, ~1 min) | `run_xsec.py` only |
 | `data/degenerate/`, `data/LMCH/` | ATLAS reference files, copy in by hand | `compare.py` only |
 
 `make scans` builds just the two front-ends the pipeline calls; `make all`
 additionally builds 8 programs nothing here uses.
+
+`setup_deps.sh` builds LHAPDF 6 into `deps/lhapdf` and SusHi 1.7.0 against this
+2HDMC. Neither is a module on Perlmutter. Two things it handles that are easy to
+get wrong by hand:
+
+- SusHi is 2019-vintage Fortran and gcc >= 10 rejects its deliberate
+  `COMPLEX(8)`/`REAL(8)` argument punning, so it needs
+  `F77FLAGS = -fallow-argument-mismatch -std=legacy` in `compilerissues`.
+- The MMHT2014 PDF grids (75 MB) are symlinked from
+  `/cvmfs/sft.cern.ch/lcg/external/lhapdfsets/current` when cvmfs is mounted,
+  and downloaded otherwise.
+
+SusHi's PDF names in `SUSHI_TEMPLATE` keep the LHAPDF5-style `.LHgrid` suffix.
+That is fine: LHAPDF 6's LHAGlue layer strips it, and both spellings return
+identical PDF values.
 
 On shared filesystems where `$HOME` cannot be locked (e.g. NERSC), uv fails with
 `Could not acquire lock ... os error 524`. `setup.sh` avoids this by defaulting
@@ -60,7 +75,25 @@ SusHi-1.7.0/            SusHi binary (linked to 2HDMC + LHAPDF)
 Every CSV carries `stability`, `unitarity`, `perturbativity` (1 = passed) from
 the THDMCHECK block that `CalcPhys`/`CalcFlavorful` append to the LesHouches
 file. Nothing filters on them — check them before drawing conclusions. In the
-flavorful scan tanβ = 1, 45, 50 fail.
+flavorful scan tanβ = 1, 45, 50 fail. (For the degenerate benchmark they agree
+with the ntuple's own `S`/`U`/`P` branches on 138/138 matched points.)
+
+## Validation status
+
+`compare.py` against the ATLAS reference, max |ours − ATLAS| / ATLAS:
+
+| | matched | agreement |
+|---|---|---|
+| degenerate BR (4 types × 4 channels) | 138 / 228 | ≤ 4.9e-06 |
+| degenerate xsec (ggF + bbH, H and A) | 56 / 56 | **0.0e+00** (two panels 2.9e-09) |
+| lmch BR (type1, leptonspecific) | 78 / 174 | ≤ 4.6e-06 |
+
+The unmatched points are purely grid misalignment, not disagreement: `TB_SELECT`
+is fully covered, but `MA_GRID` samples mA the reference does not have —
+degenerate 140/160/180 (below the reference's 200) and the 25-GeV steps between
+its points; lmch our 5-GeV steps and everything above 168 GeV, where the
+reference stops because t → H+ b closes. Align `MA_GRID` to the reference grid
+if you want full coverage.
 
 The flavorful CSV also carries `br_H_sum`, `br_A_sum`, `br_C_sum`, `br_h_sum`:
 the total of every channel recorded for that particle. These must come out at 1;
@@ -102,7 +135,9 @@ python scans/degenerate/plot.py --model type2 --tb 5 50
 - `common.thdm.MT_POLE` — the top pole mass 2HDMC uses internally (172.5); all BRs
   and decay thresholds refer to it. SusHi's own SMINPUTS value (173.3, in
   `SUSHI_TEMPLATE`) drives the production loops, so cross sections and BRs are
-  **not** on a common m_t.
+  **not** on a common m_t. Do not "fix" this: with these values the cross
+  sections reproduce the ATLAS ntuple to 0.0e+00, i.e. the asymmetry is ATLAS's
+  own convention and changing either number would break that agreement.
 - `common.thdm.NEUTRAL_FF_CHANNELS` / `CHARGED_FF_CHANNELS` — channel name →
   LHA final states to sum. Add a decay mode here, not in a per-scan list.
 - `common.plotting.CHANNEL_COLORS` — global color dict for consistent channel styling

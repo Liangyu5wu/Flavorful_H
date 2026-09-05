@@ -67,8 +67,11 @@ def main():
     set_style()
     mA_vals = np.unique(ours["mA"][io])
     tb_vals = np.unique(ours["tanb"][io])
+    # See degenerate/compare.py: an all-zero panel must not be confusable with
+    # an empty one.
     cmap = plt.cm.inferno_r.copy()
-    cmap.set_bad("white")
+    cmap.set_bad("lightgray")
+    cmap.set_under("white")
 
     fig, axes = plt.subplots(2, 2, figsize=(12, 9), sharex=True, sharey=True,
                              constrained_layout=True)
@@ -85,10 +88,16 @@ def main():
                 if row < len(tb_vals) and col_idx < len(mA_vals):
                     Z[row, col_idx] = abs(val - ref) / ref
 
-        Z_masked = np.ma.masked_invalid(Z)
+        # LogNorm masks non-positive values, so an exact 0 (perfect agreement,
+        # which is what the cross sections give) would render in the set_bad
+        # colour and be indistinguishable from a point with no reference. Map it
+        # to a positive sentinel below vmin so it lands in the set_under colour.
+        Z_plot = np.where(Z == 0.0, 1e-30, Z)
+        Z_masked = np.ma.masked_invalid(Z_plot)
         im = ax.pcolormesh(mA_vals, tb_vals, Z_masked, shading="nearest",
                            norm=LogNorm(vmin=1e-9, vmax=1e-5), cmap=cmap)
-        ax.set_title(label, fontsize=13)
+        worst = np.nanmax(Z) if np.isfinite(Z).any() else np.nan
+        ax.set_title(f"{label}   (max {worst:.1e})", fontsize=13)
 
     for ax in axes[1]:
         ax.set_xlabel(r"$m_A$ [GeV]")

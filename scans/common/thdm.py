@@ -399,9 +399,11 @@ def calc_xsec(mh, mH, mA, mHp, sba, m12_2, tb, yukawa_type, sqrt_s=13600.0) -> d
     result = {}
     higgs_map = {"h": 11, "H": 12, "A": 21}
 
-    # SusHi is run with cwd=SUSHI_DIR (it resolves its own data files relative
-    # to the install), but its scratch files go to a temp dir so a failed or
-    # timed-out point cannot litter the source tree.
+    # Everything runs inside a temp dir, cwd included. SusHi needs no files
+    # relative to its install (verified), and it writes two things into its cwd
+    # that nothing here reads: "2HDMC.out", because its 2HDMC link hardcodes
+    # slha=1 in runthdmc.f, and "<outfile>_murdep". With cwd=SUSHI_DIR every
+    # parallel worker would race on the same 2HDMC.out inside the source tree.
     with tempfile.TemporaryDirectory(prefix="sushi_") as tmpdir:
         for name, hid in higgs_map.items():
             in_path = str(Path(tmpdir) / f"{name}.in")
@@ -416,7 +418,7 @@ def calc_xsec(mh, mH, mA, mHp, sba, m12_2, tb, yukawa_type, sqrt_s=13600.0) -> d
                 proc = subprocess.run(
                     [str(SUSHI_BIN), in_path, out_path],
                     capture_output=True, text=True, timeout=120,
-                    cwd=str(SUSHI_DIR), env=env,
+                    cwd=tmpdir, env=env,
                 )
             except subprocess.TimeoutExpired:
                 return None
