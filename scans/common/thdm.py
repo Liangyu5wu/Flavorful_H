@@ -25,6 +25,16 @@ class TwoHDMCError(RuntimeError):
     """A 2HDMC front-end binary is missing or could not be run."""
 
 
+# All calc_point* functions take sin(beta-alpha) only, which does not fix the
+# sign of cos(beta-alpha): 2HDMC reconstructs the positive root. Points with
+# cos(beta-alpha) < 0 are therefore NOT reachable through this interface, and
+# asking for one silently returns the cos(beta-alpha) > 0 answer instead.
+# Measured against the ATLAS ntuple over 150 non-aligned points per sign:
+# cos(beta-alpha) > 0 agrees to 1.1e-05, cos(beta-alpha) < 0 is off by O(10).
+# The h/H sector is what breaks; A and H+ are insensitive to the sign.
+# Every scan here uses sba = 1 or cos(beta-alpha) = +0.05, so none is affected.
+
+
 def _parse_decay_block(text: str, pdg: int) -> tuple[float, dict[tuple[int, int], float]]:
     """Parse one DECAY block. Returns (total_width, {(id1,id2): BR}).
 

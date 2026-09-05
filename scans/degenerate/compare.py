@@ -134,6 +134,39 @@ def print_stats(atlas, ours, ia, io, channels, label_prefix):
             print(f"  {label}: max |rel diff| = {rd.max():.2e}")
 
 
+# Columns that carry no physics or are checked separately.
+_NOT_A_CHANNEL = {"mA", "tanb", "stability", "unitarity", "perturbativity"}
+
+
+def print_all_shared(atlas, ours, ia, io):
+    """Report every column present in both our CSV and the reference.
+
+    The 2x2 plots can only show four channels, but the reference also carries
+    the total widths and the remaining branching ratios. Leaving them out of
+    the numeric report understated how much of the output is actually checked.
+    """
+    shared = [c for c in ours.dtype.names if c in atlas and c not in _NOT_A_CHANNEL]
+    checked, untestable, worst = [], [], 0.0
+    for c in shared:
+        ref = np.asarray(atlas[c][ia], dtype=float)
+        val = ours[c][io]
+        mask = np.abs(ref) > 1e-15
+        if mask.sum() == 0:
+            untestable.append(c)
+            continue
+        rd = (np.abs(val[mask] - ref[mask]) / np.abs(ref[mask])).max()
+        checked.append((rd, c, int(mask.sum())))
+        worst = max(worst, rd)
+    checked.sort(reverse=True)
+    print(f"  all {len(checked)} comparable shared columns: max |rel diff| = {worst:.2e}"
+          f"  (worst: {checked[0][1]})" if checked else "  no comparable columns")
+    if untestable:
+        # In the aligned limit these vanish identically, so the benchmark
+        # cannot test them; see the non-aligned check in the README.
+        print(f"  {len(untestable)} zero in the reference, untestable here: "
+              f"{', '.join(untestable)}")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("model", choices=[*YUKAWA_MAP.keys(), "all"])
@@ -149,6 +182,7 @@ def main():
         ia, io = match(atlas, ours_br)
         print(f"[{model}] BR: matched {len(ia)} points")
         print_stats(atlas, ours_br, ia, io, BR_VALIDATE, "BR")
+        print_all_shared(atlas, ours_br, ia, io)
         plot_reldiff(atlas, ours_br, ia, io, BR_VALIDATE, model, "br")
 
         # Xsec validation
