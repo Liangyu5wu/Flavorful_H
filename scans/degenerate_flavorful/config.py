@@ -1,5 +1,12 @@
 """Configuration for flavorful 2HDM scan (Altmannshofer et al. model)."""
 import math
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from common.thdm import (
+    CHARGED_FF_CHANNELS, NEUTRAL_FF_CHANNELS, A_BOSONIC, H_BOSONIC, HP_BOSONIC,
+)
 
 V_EW = 246.0  # GeV
 
@@ -45,16 +52,24 @@ TB_GRID = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 7, 8, 9, 10,
            10.5, 11, 11.3, 11.5, 11.7, 12, 12.5, 13, 14, 15,
            17, 20, 25, 30, 35, 40, 45, 50]
 
-CSV_COLUMNS = [
-    "tanb",
-    "GammaH", "GammaA", "GammaCh",
-    "br_H_tt", "br_H_tc", "br_H_cc", "br_H_bb", "br_H_ss",
-    "br_H_uu", "br_H_dd", "br_H_ee",
-    "br_H_tautau", "br_H_taumu", "br_H_mumu",
-    "br_H_WW", "br_H_ZZ", "br_H_hh", "br_H_gammagamma",
-    "br_A_tt", "br_A_tc", "br_A_cc", "br_A_bb", "br_A_ss",
-    "br_A_uu", "br_A_dd", "br_A_ee",
-    "br_A_tautau", "br_A_taumu", "br_A_mumu", "br_A_Zh", "br_A_gammagamma",
-    "br_C_tb", "br_C_cs", "br_C_cb",
-    "br_C_taunu", "br_C_munu", "br_C_Wh",
-]
+def _br_columns():
+    """All BR columns calc_point_flavorful() reports, in a stable order.
+
+    Derived from the channel tables rather than listed by hand: a channel added
+    to the wrapper must not silently fail to reach the CSV, which is how the
+    flavour-violating modes (H -> bs, H+ -> mu nu_tau, ...) went missing.
+    """
+    columns = []
+    for tag, bosonic in (("H", H_BOSONIC), ("A", A_BOSONIC),
+                         ("C", HP_BOSONIC), ("h", H_BOSONIC)):
+        fermionic = CHARGED_FF_CHANNELS if tag == "C" else NEUTRAL_FF_CHANNELS
+        columns += [f"br_{tag}_{name}" for name in (*fermionic, *bosonic)]
+        columns.append(f"br_{tag}_sum")
+    return columns
+
+
+CSV_COLUMNS = (
+    ["tanb", "Gammah", "GammaH", "GammaA", "GammaCh", "GammaTop"]
+    + _br_columns()
+    + ["br_t_bC", "stability", "unitarity", "perturbativity"]
+)

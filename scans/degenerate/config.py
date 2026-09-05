@@ -11,6 +11,9 @@ YUKAWA_LABELS = {
 }
 
 TB_SELECT = [1, 2, 5, 10, 20, 50]
+# mA = 100 and 120 are always rejected by set_param_phys: the benchmark sets
+# mH = mA, and 2HDMC requires mH >= mh = 125. The scan therefore covers
+# mA = 140-1000 and reports 12 failed points.
 MA_GRID = list(range(100, 400, 20)) + list(range(400, 1025, 25))
 
 H_CHANNELS = [
@@ -47,6 +50,8 @@ CSV_COLUMNS = [
     "br_h_ZZ", "br_h_WW", "br_h_tautau", "br_h_gammagamma", "br_h_bb",
     "br_A_tautau", "br_A_tt", "br_A_Zh", "br_A_bb", "br_A_gammagamma",
     "br_C_Wh", "br_C_tb", "br_C_cs", "br_C_cb", "br_C_taunu", "br_t_bC",
+    # Theory checks from the THDMCHECK block (1 = passed, -1 = not reported)
+    "stability", "unitarity", "perturbativity",
 ]
 
 XSEC_COLUMNS = [

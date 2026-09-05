@@ -17,7 +17,7 @@ import matplotlib.pyplot as plt
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from common.plotting import set_style
-from common.thdm import OUTPUT_ROOT
+from common.thdm import MT_POLE, OUTPUT_ROOT
 from degenerate.config import (
     YUKAWA_MAP, YUKAWA_LABELS, TB_SELECT,
     H_CHANNELS, A_CHANNELS, HP_CHANNELS,
@@ -25,7 +25,7 @@ from degenerate.config import (
 
 CSV_DIR = OUTPUT_ROOT / "degenerate" / "csv"
 PLOT_DIR = OUTPUT_ROOT / "degenerate" / "plots" / "summary"
-MT = 173.0
+MT = MT_POLE  # 2HDMC's internal top pole mass sets the t -> H+ b threshold
 
 PARTICLE_DEFS = [
     ("H", H_CHANNELS, None),

@@ -16,12 +16,12 @@ import matplotlib.pyplot as plt
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from common.plotting import set_style
-from common.thdm import OUTPUT_ROOT
+from common.thdm import MT_POLE, OUTPUT_ROOT
 from lmch.config import YUKAWA_MAP, YUKAWA_LABELS, TB_SELECT, HP_CHANNELS, TOP_CHANNEL
 
 CSV_DIR = OUTPUT_ROOT / "lmch" / "csv"
 PLOT_DIR = OUTPUT_ROOT / "lmch" / "plots" / "summary"
-MT = 173.0
+MT = MT_POLE  # 2HDMC's internal top pole mass sets the t -> H+ b threshold
 
 
 def load_csv(model):

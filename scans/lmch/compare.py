@@ -17,7 +17,7 @@ from matplotlib.colors import LogNorm
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from common.plotting import set_style
 from common.thdm import PROJECT_ROOT, OUTPUT_ROOT
-from lmch.config import YUKAWA_LABELS, CSV_COLUMNS, ATLAS_FILES
+from lmch.config import YUKAWA_LABELS, ATLAS_COLUMNS, ATLAS_FILES
 
 CSV_DIR = OUTPUT_ROOT / "lmch" / "csv"
 PLOT_DIR = OUTPUT_ROOT / "lmch" / "plots" / "validate"
@@ -33,7 +33,7 @@ VALIDATE_CHANNELS = [
 def load_atlas(model):
     path = PROJECT_ROOT / "data" / "LMCH" / ATLAS_FILES[model]
     data = np.loadtxt(path, delimiter=",")
-    return {col: data[:, i] for i, col in enumerate(CSV_COLUMNS)}
+    return {col: data[:, i] for i, col in enumerate(ATLAS_COLUMNS)}
 
 
 def load_ours(model):

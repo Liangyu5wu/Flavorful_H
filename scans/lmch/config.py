@@ -22,8 +22,13 @@ HP_CHANNELS = [
 
 TOP_CHANNEL = ("br_t_Hpb", r"BR($t\to H^+b$)", C["t_bC"])
 
-CSV_COLUMNS = ["mA", "mH", "tanb", "width_A", "width_H", "width_Hp",
-               "br_t_Hpb", "br_Hp_cs", "br_Hp_cb", "br_Hp_Wh", "br_Hp_taunu"]
+# Column layout of the ATLAS reference CSVs (headerless, positional).
+ATLAS_COLUMNS = ["mA", "mH", "tanb", "width_A", "width_H", "width_Hp",
+                 "br_t_Hpb", "br_Hp_cs", "br_Hp_cb", "br_Hp_Wh", "br_Hp_taunu"]
+
+# Columns we write. Kept separate from ATLAS_COLUMNS: adding an output column
+# must not shift how the reference file is read.
+CSV_COLUMNS = ATLAS_COLUMNS + ["stability", "unitarity", "perturbativity"]
 
 ATLAS_FILES = {
     "type1": "type1_Charged_mAmHtbGAGHGHp_brtbc_brCcs_br_Ccb_brCWh_brCtaunu_v2.csv",

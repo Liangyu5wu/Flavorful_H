@@ -1,5 +1,6 @@
 #include "THDM.h"
 #include "DecayTable.h"
+#include "TheoryChecks.h"
 #include <cstdlib>
 #include <iostream>
 
@@ -13,8 +14,12 @@ int main(int argc, char *argv[]) {
             "rho_u rho_c rho_t rho_d rho_s rho_b rho_e rho_mu rho_tau "
             "output_filename "
             "[rho_uc rho_ut rho_ct rho_ds rho_db rho_sb rho_emu rho_etau rho_mutau]\n";
+    cout << "Set TWOHDMC_QUIET=1 to suppress all screen output (the LesHouches "
+            "file is still written).\n";
     return -1;
   }
+
+  const bool quiet = (getenv("TWOHDMC_QUIET") != nullptr);
 
   double mh_in = atof(argv[1]);
   double mH_in = atof(argv[2]);
@@ -71,12 +76,17 @@ int main(int argc, char *argv[]) {
   model.set_yukawas_lepton(rho_e, rho_mu, rho_tau, rho_emu, rho_etau, rho_mutau);
 
   model.write_LesHouches(file, true, true, true, nullptr);
+  append_theory_checks(file, model);
 
-  DecayTable table(model);
-  table.print_decays(1);
-  table.print_decays(2);
-  table.print_decays(3);
-  table.print_decays(4);
+  // Skipped when quiet, since this rebuilds the full decay table that
+  // write_LesHouches has just evaluated.
+  if (!quiet) {
+    DecayTable table(model);
+    table.print_decays(1);
+    table.print_decays(2);
+    table.print_decays(3);
+    table.print_decays(4);
+  }
 
   return 0;
 }

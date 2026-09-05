@@ -2,5 +2,5 @@
 name = "twohdmc-scans"
 version = "0.0.1"
 description = "Local scripts for 2HDMC scans and BR heatmaps."
-requires-python = ">=3.9"
+requires-python = ">=3.10"  # thdm.py uses PEP 604 "X | None" annotations
 dependencies = ["numpy>=1.24", "matplotlib>=3.7", "uproot>=5.0", "awkward>=2.0"]

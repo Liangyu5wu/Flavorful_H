@@ -1,6 +1,7 @@
 # Environment
 .venv/
 uv.lock
+.uv-cache/
 
 # Build artifacts
 *.o

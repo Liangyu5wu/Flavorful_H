@@ -6,15 +6,31 @@
 # Install uv (Python package manager)
 curl -LsSf https://astral.sh/uv/install.sh | sh
 
-# Create environment and install dependencies
-uv sync
-
-# Build 2HDMC, link SusHi, activate environment
+# Sync .venv, build 2HDMC (lib + CalcPhys + CalcFlavorful), link SusHi, activate
 source setup.sh
 ```
 
-Prerequisites: `g++`, `gfortran`, `make`, `gsl-config` must be available.
-LHAPDF and SusHi-1.7.0 must be pre-built under `deps/` and `SusHi-1.7.0/`.
+`setup.sh` is idempotent — re-run it after pulling. It runs `uv sync` itself, so
+there is no separate install step. Prerequisites: `g++`, `gfortran`, `make`,
+`gsl-config`.
+
+Instead of activating, you can prefix any command with `uv run`:
+`uv run python scans/degenerate/run.py all`.
+
+**Not in the repo** (all gitignored — obtain or build separately):
+
+| Path | How to get it | Needed for |
+|---|---|---|
+| `lib/`, `CalcPhys`, `CalcFlavorful` | `make scans` (or `source setup.sh`) | everything |
+| `deps/lhapdf/`, `SusHi-1.7.0/` | build separately, then `source setup.sh` links SusHi | `run_xsec.py` only |
+| `data/degenerate/`, `data/LMCH/` | ATLAS reference files, copy in by hand | `compare.py` only |
+
+`make scans` builds just the two front-ends the pipeline calls; `make all`
+additionally builds 8 programs nothing here uses.
+
+On shared filesystems where `$HOME` cannot be locked (e.g. NERSC), uv fails with
+`Could not acquire lock ... os error 524`. `setup.sh` avoids this by defaulting
+`UV_CACHE_DIR` to `./.uv-cache`; export your own value to override.
 
 ## Structure
 
@@ -34,18 +50,31 @@ output/<scan>/
   plots/summary/         BR vs mA figures (2×2 four-type comparison per tanβ)
   plots/validate/        Relative-difference heatmaps vs ATLAS reference
 
-src/                     2HDMC C++ source (CalcPhys.cpp, CalcFlavorful.cpp)
+src/                     2HDMC C++ source (CalcPhys.cpp, CalcFlavorful.cpp,
+                         TheoryChecks.h)
 lib/                     2HDMC compiled library
 deps/                    LHAPDF (compiled locally)
 SusHi-1.7.0/            SusHi binary (linked to 2HDMC + LHAPDF)
 ```
 
+Every CSV carries `stability`, `unitarity`, `perturbativity` (1 = passed) from
+the THDMCHECK block that `CalcPhys`/`CalcFlavorful` append to the LesHouches
+file. Nothing filters on them — check them before drawing conclusions. In the
+flavorful scan tanβ = 1, 45, 50 fail.
+
+The flavorful CSV also carries `br_H_sum`, `br_A_sum`, `br_C_sum`, `br_h_sum`:
+the total of every channel recorded for that particle. These must come out at 1;
+a smaller value means a decay mode is open that the wrapper does not name.
+
 ## Usage
 
-Each scan directory: `run.py` → `plot.py` → `compare.py`.
+Each scan directory: `run.py` → `plot.py` → `compare.py`. `degenerate_flavorful`
+has no `compare.py` (the reference is a published figure — see its `NOTES.md`),
+and only `degenerate` has `run_xsec.py`.
 
 ```bash
-# Degenerate heavy Higgs (mA=100-1000 GeV)
+# Degenerate heavy Higgs (mA=140-1000 GeV; the mA<125 grid points are
+# rejected because the benchmark sets mH=mA, hence the 12 "failed")
 python scans/degenerate/run.py all             # BR scan (seconds)
 python scans/degenerate/run_xsec.py all        # xsec via SusHi (minutes, skips existing)
 python scans/degenerate/plot.py                # summary plots (skips existing, --force to redo)
@@ -58,7 +87,7 @@ python scans/lmch/compare.py type1             # validate vs ATLAS CSV
 
 # Flavorful 2HDM (BR vs tanβ at fixed mH=500 GeV)
 python scans/degenerate_flavorful/run.py
-python scans/degenerate_flavorful/plot.py
+python scans/degenerate_flavorful/plot.py   # one figure each for H, A, H+
 
 # Single-type mode (no need for other types' CSVs)
 python scans/degenerate/plot.py --model type2 --tb 5 50
@@ -66,8 +95,21 @@ python scans/degenerate/plot.py --model type2 --tb 5 50
 
 ## Key APIs
 
-- `common.thdm.calc_point_full(mh, mH, mA, mHp, sba, l6, l7, m12_2, tb, yukawa_type)` → all BRs
-- `common.thdm.calc_point_flavorful(..., rho_up, rho_down, rho_lepton, rho_up_off, ...)` → flavorful BRs
+- `common.thdm.calc_point(mh, mH, mA, mHp, sba, l6, l7, m12_2, tb, yukawa_type)` → H+ BRs only (used by `lmch`)
+- `common.thdm.calc_point_full(...)` → same signature, all BRs for h, H, A, H+, top
+- `common.thdm.calc_point_flavorful(..., rho_up, rho_down, rho_lepton, rho_up_off, ...)` → flavorful BRs, every fermionic final state
 - `common.thdm.calc_xsec(..., sqrt_s)` → ggF + bbH cross sections [pb]
+- `common.thdm.MT_POLE` — the top pole mass 2HDMC uses internally (172.5); all BRs
+  and decay thresholds refer to it. SusHi's own SMINPUTS value (173.3, in
+  `SUSHI_TEMPLATE`) drives the production loops, so cross sections and BRs are
+  **not** on a common m_t.
+- `common.thdm.NEUTRAL_FF_CHANNELS` / `CHARGED_FF_CHANNELS` — channel name →
+  LHA final states to sum. Add a decay mode here, not in a per-scan list.
 - `common.plotting.CHANNEL_COLORS` — global color dict for consistent channel styling
-- `common.plotting.plot_br_lines(x, curves, ...)` — multi-curve BR vs mass
+- `common.plotting.set_style()` — shared rcParams
+
+`plot_br_lines`, `plot_heatmap` and `plot_comparison` in `common.plotting` are
+available but currently unused; each scan's `plot.py` draws its own axes.
+
+All three `calc_point*` return `None` when 2HDMC rejects the point or the run
+times out, and raise `TwoHDMCError` when the binary is missing.

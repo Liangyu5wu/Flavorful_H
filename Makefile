@@ -44,17 +44,25 @@ endif
 #LDFLAGS+=-L$(LIBDIR) -lHS -lHB -lgfortran
 #SOURCES+=HBHS.cpp
 
-.PHONY: lib clean distclean
+.PHONY: all lib scans clean distclean
 
 all: lib $(PROG)
 
+# Only the two programs the scans/ pipeline actually invokes.
+SCAN_PROG=CalcPhys CalcFlavorful
+scans: lib $(SCAN_PROG)
+
+# $(OBJDIR) is not tracked by git (only its contents are, and they are
+# ignored), so each recipe writing into it must create it first.
 $(OBJDIR)/%.o : %.cpp %.h
+	@ mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDE) -c $< -o $@
 
 lib: $(addprefix $(LIBDIR)/, $(LIB))
 
 $(addprefix $(LIBDIR)/, $(LIB)): $(addprefix $(OBJDIR)/, $(OBJECTS))
 	@ echo "Making library $@"
+	@ mkdir -p $(@D)
 	@ ar rcs $@ $(addprefix $(OBJDIR)/, $(OBJECTS))
 
 %: %.cpp $(addprefix $(LIBDIR)/, $(LIB))

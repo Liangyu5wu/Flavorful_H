@@ -2,17 +2,23 @@
 #include "DecayTable.h"
 #include "HBHS.h"
 #include "THDM.h"
+#include "TheoryChecks.h"
+#include <cstdlib>
 #include <iostream>
 
 using namespace std;
 
 int main(int argc, char *argv[]) {
 
-  if (argc < 11) {
+  if (argc < 12) {
     cout << "Usage: ./CalcPhys mh mH mA mHp sin(beta-alpha) lambda_6 lambda_7 "
             "m_12^2 tan_beta yukawas_type output_filename\n";
+    cout << "Set TWOHDMC_QUIET=1 to suppress all screen output (the LesHouches "
+            "file is still written).\n";
     return -1;
   }
+
+  const bool quiet = (getenv("TWOHDMC_QUIET") != nullptr);
 
   double mh_in = (double)atof(argv[1]);
   double mH_in = (double)atof(argv[2]);
@@ -45,11 +51,13 @@ int main(int argc, char *argv[]) {
   double mh_ref = 125.;
 
   // Write model information to the screen
-  model.print_param_phys();
-  model.print_param_gen();
+  if (!quiet) {
+    model.print_param_phys();
+    model.print_param_gen();
 
-  Constraints check(model);
-  check.print_all(mh_ref);
+    Constraints check(model);
+    check.print_all(mh_ref);
+  }
 
   const HBHSResult *hbhsres_ptr = nullptr;
 #if defined HiggsBounds
@@ -63,13 +71,17 @@ int main(int argc, char *argv[]) {
 
   // Write LesHouches-style output
   model.write_LesHouches(file, true, true, true, hbhsres_ptr);
+  append_theory_checks(file, model);
 
-  // Print Higgs decays to the screen
-  DecayTable table(model);
-  table.print_decays(1);
-  table.print_decays(2);
-  table.print_decays(3);
-  table.print_decays(4);
+  // Print Higgs decays to the screen. Skipped when quiet, since this rebuilds
+  // the full decay table that write_LesHouches has just evaluated.
+  if (!quiet) {
+    DecayTable table(model);
+    table.print_decays(1);
+    table.print_decays(2);
+    table.print_decays(3);
+    table.print_decays(4);
+  }
 
   // Print parameters than can be used as input for HDECAY
   // model.print_hdecay();
