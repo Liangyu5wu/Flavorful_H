@@ -54,7 +54,12 @@ def load_xsec(model):
 
 
 def match(atlas, ours):
-    align = np.abs(atlas["cba"]) < 0.01
+    # Exact alignment only. The reference grid has cba = 0, +-0.005, +-0.01, ...,
+    # so a |cba| < 0.01 cut also admits cba = +-0.005, and the j[0] below would
+    # then pick whichever row comes first in the file. Our scans all set
+    # sba = 1 exactly, so anything but cba = 0 is the wrong reference point --
+    # it is what makes H -> hh / WW / ZZ nonzero.
+    align = np.abs(atlas["cba"]) < 1e-9
     idx_a, idx_o = [], []
     for i in range(len(ours["mA"])):
         mask = align & (np.abs(atlas["mA"] - ours["mA"][i]) < 0.5) & \
