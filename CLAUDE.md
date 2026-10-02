@@ -131,7 +131,19 @@ python scans/degenerate/plot.py --model type2 --tb 5 50
 - `common.thdm.calc_point(mh, mH, mA, mHp, sba, l6, l7, m12_2, tb, yukawa_type)` → H+ BRs only (used by `lmch`)
 - `common.thdm.calc_point_full(...)` → same signature, all BRs for h, H, A, H+, top
 - `common.thdm.calc_point_flavorful(..., rho_up, rho_down, rho_lepton, rho_up_off, ...)` → flavorful BRs, every fermionic final state
-- `common.thdm.calc_xsec(..., sqrt_s)` → ggF + bbH cross sections [pb]
+- `common.thdm.calc_xsec(..., sqrt_s)` → ggF + bbH cross sections [pb], each with
+  its VEGAS error (`_mcerr`) and, for ggF only, the muR variation SusHi computes
+  in the same run (`_murdn`/`_murup`, signed absolute pb over
+  muR in [0.5, 2] x SCALES(1) x m_X). Typical size: ggF is -9%/+8% at 200 GeV
+  falling to -3%/+1% at 1 TeV, larger for A than H; MC error is <0.05%
+  everywhere. **This is not the LHCHWG 7-point envelope** — no muF variation,
+  and nothing at all for bbH, which SusHi does not provide. Those need one
+  SusHi run per scale pair.
+- ggF and bbH are SusHi's entire scope. The reference ntuple's other 18
+  production modes (VBF, WH, ZH, ttH, tH, tWH, bbH 4FS) need a different tool.
+  Note also that `xsec_*_bb` here is **pure 5FS**: it matches the ntuple's
+  `xsec_*_bb_5FS` exactly but sits 3.6% from its nominal `xsec_*_bb`, which is
+  the Santander-matched 4FS/5FS combination.
 - `common.thdm.MT_POLE` — the top pole mass 2HDMC uses internally (172.5); all BRs
   and decay thresholds refer to it. SusHi's own SMINPUTS value (173.3, in
   `SUSHI_TEMPLATE`) drives the production loops, so cross sections and BRs are

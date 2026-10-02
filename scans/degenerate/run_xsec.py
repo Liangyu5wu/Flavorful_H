@@ -33,10 +33,8 @@ def _run_one(args):
                        1.0, m12_2, tb, yukawa_type, sqrt_s=13600.0)
     if result is None:
         return None
-    return {"mA": mA, "tanb": tb,
-            "xsec_h_gg": result["xsec_h_gg"], "xsec_h_bb": result["xsec_h_bb"],
-            "xsec_H_gg": result["xsec_H_gg"], "xsec_H_bb": result["xsec_H_bb"],
-            "xsec_A_gg": result["xsec_A_gg"], "xsec_A_bb": result["xsec_A_bb"]}
+    # Pass everything through; XSEC_COLUMNS decides what is written.
+    return {"mA": mA, "tanb": tb, **result}
 
 
 def main():
@@ -71,7 +69,7 @@ def main():
         rows.sort(key=lambda r: (r["mA"], r["tanb"]))
         OUT_DIR.mkdir(parents=True, exist_ok=True)
         with open(out_csv, "w", newline="") as f:
-            w = csv.DictWriter(f, fieldnames=XSEC_COLUMNS)
+            w = csv.DictWriter(f, fieldnames=XSEC_COLUMNS, extrasaction="ignore")
             w.writeheader()
             w.writerows(rows)
         print(f"[{model}] {len(rows)} pts → {out_csv} ({failed} failed)")

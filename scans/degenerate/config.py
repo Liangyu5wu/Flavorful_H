@@ -54,12 +54,17 @@ CSV_COLUMNS = [
     "stability", "unitarity", "perturbativity",
 ]
 
-XSEC_COLUMNS = [
-    "mA", "tanb",
-    "xsec_h_gg", "xsec_h_bb",
-    "xsec_H_gg", "xsec_H_bb",
-    "xsec_A_gg", "xsec_A_bb",
-]
+# Central value, VEGAS integration error, and (ggF only) the muR variation
+# SusHi already computes. murdn/murup are signed absolute deviations in pb.
+# See calc_xsec() for what the muR variation does and does not cover.
+XSEC_COLUMNS = (
+    ["mA", "tanb"]
+    + [f"xsec_{x}_{m}{suf}"
+       for x in ("h", "H", "A")
+       for m in ("gg", "bb")
+       for suf in ("", "_mcerr")]
+    + [f"xsec_{x}_gg{suf}" for x in ("h", "H", "A") for suf in ("_murdn", "_murup")]
+)
 
 ROOT_FILES = {
     "type1": "ntuple_2hdm_type1_v250_13p6TeV.root",

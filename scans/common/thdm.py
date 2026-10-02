@@ -391,8 +391,41 @@ Block FACTORS
 """
 
 
+def _parse_sushi_block(text: str, block: str) -> dict[int, float]:
+    """Entries of one SusHi output block as {entry index: value}."""
+    m = re.search(rf"^Block {block}\b.*?$(.*?)(?=^Block |\Z)", text,
+                  re.MULTILINE | re.DOTALL)
+    if m is None:
+        return {}
+    entries = {}
+    for line in m.group(1).splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[0].isdigit():
+            try:
+                entries[int(parts[0])] = float(parts[1])
+            except ValueError:
+                pass
+    return entries
+
+
 def calc_xsec(mh, mH, mA, mHp, sba, m12_2, tb, yukawa_type, sqrt_s=13600.0) -> dict | None:
     """Run SusHi for h, H, A and return ggF+bbH cross sections in pb.
+
+    Per Higgs and per production mode, returns
+
+        xsec_<X>_<gg|bb>         central value [pb]
+        xsec_<X>_<gg|bb>_mcerr   VEGAS integration error [pb]
+        xsec_<X>_gg_murdn/_murup signed absolute deviation [pb] from varying
+                                 muR over [0.5, 2] x SCALES(1) x m_X
+
+    Scope of the uncertainty, so it is not over-read: it is renormalisation
+    scale only, and gluon fusion only. SusHi computes no muR variation for
+    bbh (inputoutput.f writes entries 102/103 for ggh alone) and no muF
+    variation for either, so this is NOT the 7-point (muR, muF) envelope the
+    LHCHWG quotes -- that needs a separate SusHi run per scale pair. The muR
+    entries also require muranalytic, which holds for the on-shell bottom
+    setup in SUSHI_TEMPLATE (RENORMBOT 1 = 0); they come back as NaN if a
+    change to that block switches it off.
 
     Note the top mass: SusHi uses its own SMINPUTS value (173.3 in
     SUSHI_TEMPLATE) for the production loops, while every branching ratio from
@@ -439,7 +472,13 @@ def calc_xsec(mh, mH, mA, mHp, sba, m12_2, tb, yukawa_type, sqrt_s=13600.0) -> d
 
             # Parse xsec
             for block, key in [("SUSHIggh", "gg"), ("SUSHIbbh", "bb")]:
-                m = re.search(rf"Block {block}.*?\n\s+1\s+([\d.eE+\-]+)", out_text)
-                result[f"xsec_{name}_{key}"] = float(m.group(1)) if m else 0.0
+                entries = _parse_sushi_block(out_text, block)
+                result[f"xsec_{name}_{key}"] = entries.get(1, 0.0)
+                result[f"xsec_{name}_{key}_mcerr"] = entries.get(101, 0.0)
+                if key == "gg":
+                    # NaN, not 0.0: "SusHi did not report it" must not read as
+                    # "the scale uncertainty is zero".
+                    result[f"xsec_{name}_gg_murdn"] = entries.get(102, float("nan"))
+                    result[f"xsec_{name}_gg_murup"] = entries.get(103, float("nan"))
 
     return result
