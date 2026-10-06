@@ -70,7 +70,18 @@ src/                     2HDMC C++ source (CalcPhys.cpp, CalcFlavorful.cpp,
 lib/                     2HDMC compiled library
 deps/                    LHAPDF (compiled locally)
 SusHi-1.7.0/            SusHi binary (linked to 2HDMC + LHAPDF)
+
+setup.sh                 .venv + 2HDMC + activate (source it)
+setup_deps.sh            LHAPDF + SusHi, one-off
+Makefile                 2HDMC; `make scans` is the target the pipeline needs
+pyproject.toml           deps; .python-version pins the interpreter for uv
+README, Doxyfile         upstream 2HDMC's own files
+MGME/                    upstream 2HDMC's MadGraph model, unused here
 ```
+
+`scans/degenerate_flavorful/NOTES.md` carries that scan's physics status: what
+the ρ texture implements, how it differs from the paper, and the open
+systematics. Read it before quoting a flavorful number.
 
 Every CSV carries `stability`, `unitarity`, `perturbativity` (1 = passed) from
 the THDMCHECK block that `CalcPhys`/`CalcFlavorful` append to the LesHouches
@@ -84,9 +95,11 @@ with the ntuple's own `S`/`U`/`P` branches on 138/138 matched points.)
 
 | | matched | agreement |
 |---|---|---|
-| degenerate BR (4 types × 4 channels) | 138 / 228 | ≤ 4.9e-06 |
-| degenerate xsec (ggF + bbH, H and A) | 56 / 56 | **0.0e+00** (two panels 2.9e-09) |
+| degenerate BR + all 5 total widths (4 types, 22 columns) | 138 / 228 | ≤ 4.9e-06 |
+| degenerate xsec (ggF + bbH for h, H, A) | 56 / 56 | **0.0e+00** (two panels 2.9e-09) |
+| degenerate theory checks vs the ntuple's `S`/`U`/`P` | 138 / 138 | exact |
 | lmch BR (type1, leptonspecific) | 78 / 174 | ≤ 4.6e-06 |
+| **non-aligned** H→hh, WW, ZZ, A→Zh, H+→Wh | 150 pts, \|cba\| ≤ 0.99 | ≤ 1.1e-05 |
 
 The unmatched points are purely grid misalignment, not disagreement: `TB_SELECT`
 is fully covered, but `MA_GRID` samples mA the reference does not have —
@@ -94,6 +107,20 @@ degenerate 140/160/180 (below the reference's 200) and the 25-GeV steps between
 its points; lmch our 5-GeV steps and everything above 168 GeV, where the
 reference stops because t → H+ b closes. Align `MA_GRID` to the reference grid
 if you want full coverage.
+
+The last row is a separate check, not something `compare.py` runs. In exact
+alignment those five channels vanish identically, so the benchmark cannot test
+them — and they are exactly what the flavorful scan leans on (H → hh alone is up
+to 50% of the width there). They were validated against 150 non-aligned ntuple
+points instead. Reproducing such a point needs `sba` recomputed as
+`sqrt(1 - cba**2)` in double precision; the ntuple's own stored `sba` is rounded
+enough to cost two orders of magnitude (1.5e-03 instead of 1.1e-05).
+
+**cos(β−α) < 0 is not reachable.** Every `calc_point*` takes `sin(β−α)` only,
+and 2HDMC reconstructs the positive root, so asking for the negative branch
+silently returns the positive-branch answer — wrong by O(10) in the h/H sector
+(A and H+ are insensitive). All three scans use `sba = 1` or cos(β−α) = +0.05,
+so none is affected. Changing that needs an interface change, not a new input.
 
 The flavorful CSV also carries `br_H_sum`, `br_A_sum`, `br_C_sum`, `br_h_sum`:
 the total of every channel recorded for that particle. These must come out at 1;

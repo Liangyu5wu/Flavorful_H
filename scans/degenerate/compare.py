@@ -31,11 +31,17 @@ BR_VALIDATE = [
     ("br_A_bb", r"BR($A\to bb$)"),
 ]
 
+# (reference column, our column, label). The bb entries must name the
+# reference's _5FS branch explicitly: its plain xsec_*_bb is the Santander
+# 4FS/5FS combination, which our pure-5FS number differs from by ~4% by
+# construction, so matching on the identical column name would be wrong.
 XSEC_VALIDATE = [
     ("xsec_H_gg", "xsec_H_gg", r"$\sigma(gg\to H)$"),
     ("xsec_H_bb_5FS", "xsec_H_bb", r"$\sigma(bb\to H)$ 5FS"),
     ("xsec_A_gg", "xsec_A_gg", r"$\sigma(gg\to A)$"),
     ("xsec_A_bb_5FS", "xsec_A_bb", r"$\sigma(bb\to A)$ 5FS"),
+    ("xsec_h_gg", "xsec_h_gg", r"$\sigma(gg\to h)$"),
+    ("xsec_h_bb_5FS", "xsec_h_bb", r"$\sigma(bb\to h)$ 5FS"),
 ]
 
 
@@ -82,9 +88,16 @@ def plot_reldiff(atlas, ours, ia, io, channels, model, suffix):
     cmap.set_bad("lightgray")
     cmap.set_under("white")
 
-    fig, axes = plt.subplots(2, 2, figsize=(12, 9), sharex=True, sharey=True,
+    # Sized from the channel list: a fixed 2x2 silently dropped any channel
+    # past the fourth, because zip() stops at the shorter sequence.
+    ncols = 2
+    nrows = -(-len(channels) // ncols)
+    fig, axes = plt.subplots(nrows, ncols, figsize=(12, 4.5 * nrows),
+                             sharex=True, sharey=True, squeeze=False,
                              constrained_layout=True)
     fig.suptitle(f"{YUKAWA_LABELS[model]}: |ours - ATLAS| / ATLAS", fontsize=15)
+    for ax in axes.flat[len(channels):]:
+        ax.set_visible(False)
 
     for ax, ch_info in zip(axes.flat, channels):
         if len(ch_info) == 2:
@@ -114,7 +127,7 @@ def plot_reldiff(atlas, ours, ia, io, channels, model, suffix):
         worst = np.nanmax(Z) if np.isfinite(Z).any() else np.nan
         ax.set_title(f"{label}   (max {worst:.1e})", fontsize=13)
 
-    for ax in axes[1]:
+    for ax in axes[-1]:
         ax.set_xlabel(r"$m_A$ [GeV]")
     for ax in axes[:, 0]:
         ax.set_ylabel(r"$\tan\beta$")
