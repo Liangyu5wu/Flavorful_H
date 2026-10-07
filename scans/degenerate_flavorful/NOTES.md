@@ -13,8 +13,9 @@ Reference: Altmannshofer et al., PRD 94 115032 (2016), Fig.3 (right).
 - `src/TheoryChecks.h`: appends a THDMCHECK block (stability / unitarity /
   perturbativity) to the LesHouches file, so a scan can tell valid points from
   inconsistent ones.
-- `scans/degenerate_flavorful/`: config, run, plot scripts. CSV columns are
-  generated from the channel tables in `thdm.py` rather than listed by hand.
+- `scans/degenerate_flavorful/config.py`: the ρ texture, grid and figures. It
+  runs through the shared pipeline (`python -m scans reproduce
+  degenerate_flavorful`); CSV columns are the same `BR_COLUMNS` every scan uses.
 
 ## Key physics implemented
 

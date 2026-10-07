@@ -1,36 +1,54 @@
-"""Configuration for low-mass charged Higgs scan."""
-import sys
-from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from common.plotting import CHANNEL_COLORS as C
+"""Low-mass charged Higgs: mH+ = mA, mH = max(mA, 130), m12^2 = mH^2 sβcβ, alignment.
 
-YUKAWA_MAP = {"type1": 1, "type2": 2, "leptonspecific": 4, "flipped": 3}
-YUKAWA_LABELS = {
-    "type1": "Type I", "type2": "Type II",
-    "leptonspecific": "Lepton-specific", "flipped": "Flipped",
-}
+Reference: ATLAS CSVs (data/LMCH/, type1 and leptonspecific, H+ only).
+"""
+
+import numpy as np
+
+from ..common.constants import MH_SM, MT_POLE, YUKAWA_LABELS, YUKAWA_TYPES, m12_2_benchmark
+from ..common.pipeline import Job, Point, Scan
+from ..common.plotting import Figure
+from ..common.validate import Reference
+
+
+def benchmark(model, mA, tanb):
+    mH = max(mA, 130.0)
+    return Point(mh=MH_SM, mH=mH, mA=mA, mHp=mA, cba=0.0, tanb=tanb,
+                 m12_2=m12_2_benchmark(mH, tanb), yukawa=YUKAWA_TYPES[model])
+
 
 TB_SELECT = [1, 2, 5, 10, 20, 50]
-MA_GRID = list(range(60, 175, 5)) + list(range(175, 205, 5))
+MA_GRID = list(range(60, 205, 5))
 
-HP_CHANNELS = [
-    ("br_Hp_taunu", r"$H^+\to\tau\nu$",    C["taunu"]),
-    ("br_Hp_cs",    r"$H^+\to cs$",         C["cs"]),
-    ("br_Hp_cb",    r"$H^+\to cb$",         C["cb"]),
-    ("br_Hp_Wh",    r"$H^+\to Wh$",        C["Wh"]),
-]
+# The reference CSVs are headerless; this is their positional layout, in our
+# column names.
+_REF_COLUMNS = ["mA", "mH", "tanb", "GammaA", "GammaH", "GammaCh",
+                "br_t_bC", "br_C_cs", "br_C_cb", "br_C_Wh", "br_C_taunu"]
 
-TOP_CHANNEL = ("br_t_Hpb", r"BR($t\to H^+b$)", C["t_bC"])
 
-# Column layout of the ATLAS reference CSVs (headerless, positional).
-ATLAS_COLUMNS = ["mA", "mH", "tanb", "width_A", "width_H", "width_Hp",
-                 "br_t_Hpb", "br_Hp_cs", "br_Hp_cb", "br_Hp_Wh", "br_Hp_taunu"]
+def _load_csv(path):
+    data = np.loadtxt(path, delimiter=",")
+    return {col: data[:, i] for i, col in enumerate(_REF_COLUMNS)}
 
-# Columns we write. Kept separate from ATLAS_COLUMNS: adding an output column
-# must not shift how the reference file is read.
-CSV_COLUMNS = ATLAS_COLUMNS + ["stability", "unitarity", "perturbativity"]
 
-ATLAS_FILES = {
-    "type1": "type1_Charged_mAmHtbGAGHGHp_brtbc_brCcs_br_Ccb_brCWh_brCtaunu_v2.csv",
-    "leptonspecific": "leptonspecific_Charged_mAmHtbGAGHGHp_brtbc_brCcs_br_Ccb_brCWh_brCtaunu_v2.csv",
-}
+REFERENCE = Reference(
+    files={m: f"LMCH/{m}_Charged_mAmHtbGAGHGHp_brtbc_brCcs_br_Ccb_brCWh_brCtaunu_v2.csv"
+           for m in ("type1", "leptonspecific")},
+    load=_load_csv,
+    panels={"br": ("br_t_bC", "br_C_taunu", "br_C_cs", "br_C_cb")},
+)
+
+
+SCAN = Scan(
+    name="lmch",
+    title=r"Low-mass $H^\pm$: $m_{H^\pm}=m_A$, $m_H=\max(m_A,130)$",
+    models=tuple(YUKAWA_TYPES),
+    model_labels=YUKAWA_LABELS,
+    benchmark=benchmark,
+    jobs={"br": Job("br", {"mA": MA_GRID, "tanb": TB_SELECT})},
+    figures=(
+        Figure("C", ("br_C_taunu", "br_C_cs", "br_C_cb", "br_C_Wh", "br_t_bC"),
+               vlines=(MT_POLE,)),
+    ),
+    reference=REFERENCE,
+)

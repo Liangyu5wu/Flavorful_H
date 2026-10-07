@@ -1,12 +1,14 @@
-"""Configuration for flavorful 2HDM scan (Altmannshofer et al. model)."""
-import math
-import sys
-from pathlib import Path
+"""Flavorful 2HDM (Altmannshofer et al., PRD 94 115032): BR vs tanβ at fixed mH.
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from common.thdm import (
-    CHARGED_FF_CHANNELS, NEUTRAL_FF_CHANNELS, A_BOSONIC, H_BOSONIC, HP_BOSONIC,
-)
+No reference table: the comparison is against the paper's Fig. 3 by eye.
+See NOTES.md for what the rho texture implements and its open systematics.
+"""
+
+import math
+
+from ..common.constants import MH_SM, m12_2_benchmark
+from ..common.pipeline import Job, Point, Scan
+from ..common.plotting import Figure
 
 V_EW = 246.0  # GeV
 
@@ -43,33 +45,39 @@ def flavorful_rho(tb):
     return diag_up, diag_down, diag_lepton, off_up, off_down, off_lepton
 
 
-# Scan parameters
 MH = 500.0
 CBA = 0.05
-SBA = math.sqrt(1 - CBA**2)
+
+
+def benchmark(model, tanb):
+    return Point(mh=MH_SM, mH=MH, mA=MH, mHp=MH, cba=CBA, tanb=tanb,
+                 m12_2=m12_2_benchmark(MH, tanb), rho=flavorful_rho(tanb))
+
 
 TB_GRID = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 7, 8, 9, 10,
            10.5, 11, 11.3, 11.5, 11.7, 12, 12.5, 13, 14, 15,
            17, 20, 25, 30, 35, 40, 45, 50]
 
-def _br_columns():
-    """All BR columns calc_point_flavorful() reports, in a stable order.
+_NEUTRAL = ("tt", "tc", "cc", "bb", "ss", "uu", "dd", "tautau", "bs", "taumu",
+            "mumu", "ee")
 
-    Derived from the channel tables rather than listed by hand: a channel added
-    to the wrapper must not silently fail to reach the CSV, which is how the
-    flavour-violating modes (H -> bs, H+ -> mu nu_tau, ...) went missing.
-    """
-    columns = []
-    for tag, bosonic in (("H", H_BOSONIC), ("A", A_BOSONIC),
-                         ("C", HP_BOSONIC), ("h", H_BOSONIC)):
-        fermionic = CHARGED_FF_CHANNELS if tag == "C" else NEUTRAL_FF_CHANNELS
-        columns += [f"br_{tag}_{name}" for name in (*fermionic, *bosonic)]
-        columns.append(f"br_{tag}_sum")
-    return columns
-
-
-CSV_COLUMNS = (
-    ["tanb", "Gammah", "GammaH", "GammaA", "GammaCh", "GammaTop"]
-    + _br_columns()
-    + ["br_t_bC", "stability", "unitarity", "perturbativity"]
+SCAN = Scan(
+    name="degenerate_flavorful",
+    title=rf"Flavorful 2HDM ($m_{{H,A,H^\pm}}={MH:.0f}$ GeV, $\cos(\beta-\alpha)={CBA}$)",
+    models=("flavorful",),
+    benchmark=benchmark,
+    jobs={"br": Job("br", {"tanb": TB_GRID})},
+    figures=(
+        # hh takes 10-40% of the width in this benchmark (see NOTES.md);
+        # leaving it off the plot hid where the width actually goes.
+        Figure("H", tuple(f"br_H_{c}" for c in (*_NEUTRAL, "WW", "ZZ", "hh", "gg")),
+               x="tanb", per=None, logy=True),
+        Figure("A", tuple(f"br_A_{c}" for c in (*_NEUTRAL, "Zh", "gg")),
+               x="tanb", per=None, logy=True),
+        # rho_s ~ kappa_s tanb lifts H+ -> t sbar to O(10%), and H+ -> mu nu
+        # overtakes H+ -> tau nu: the most distinctive sector of the model.
+        Figure("C", tuple(f"br_C_{c}" for c in ("tb", "ts", "td", "cs", "cb", "cd",
+                                                "taunu", "munu", "enu", "Wh")),
+               x="tanb", per=None, logy=True),
+    ),
 )

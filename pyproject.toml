@@ -1,6 +1,6 @@
 [project]
 name = "twohdmc-scans"
 version = "0.0.1"
-description = "Local scripts for 2HDMC scans and BR heatmaps."
+description = "2HDM branching-ratio and cross-section scans on 2HDMC and SusHi (python -m scans)."
 requires-python = ">=3.10"  # thdm.py uses PEP 604 "X | None" annotations
-dependencies = ["numpy>=1.24", "matplotlib>=3.7", "uproot>=5.0", "awkward>=2.0"]
+dependencies = ["numpy>=1.24", "matplotlib>=3.7", "uproot>=5.0"]

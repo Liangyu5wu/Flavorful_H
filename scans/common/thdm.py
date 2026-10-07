@@ -1,5 +1,6 @@
 """Thin Python wrapper around 2HDMC CalcPhys and SusHi binaries."""
 
+import math
 import os
 import re
 import subprocess
@@ -7,18 +8,16 @@ import tempfile
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
+from .constants import SQRT_S
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 OUTPUT_ROOT = PROJECT_ROOT / "output"
+DATA_ROOT = PROJECT_ROOT / "data"
 CALC_PHYS = PROJECT_ROOT / "CalcPhys"
 CALC_FLAVORFUL = PROJECT_ROOT / "CalcFlavorful"
 SUSHI_DIR = PROJECT_ROOT / "SusHi-1.7.0"
 SUSHI_BIN = SUSHI_DIR / "bin" / "sushi"
 LHAPDF_PREFIX = PROJECT_ROOT / "deps" / "lhapdf"
-
-# Top pole mass 2HDMC uses internally (SM.h:mt_p). Every branching ratio and
-# decay threshold below comes out of 2HDMC, so this -- not the SusHi SMINPUTS
-# value, and not a round 173 -- is the mass those numbers correspond to.
-MT_POLE = 172.5
 
 
 class TwoHDMCError(RuntimeError):
@@ -32,7 +31,7 @@ class TwoHDMCError(RuntimeError):
 # Measured against the ATLAS ntuple over 150 non-aligned points per sign:
 # cos(beta-alpha) > 0 agrees to 1.1e-05, cos(beta-alpha) < 0 is off by O(10).
 # The h/H sector is what breaks; A and H+ are insensitive to the sign.
-# Every scan here uses sba = 1 or cos(beta-alpha) = +0.05, so none is affected.
+# pipeline.Point therefore takes cos(beta-alpha) and rejects a negative value.
 
 
 def _parse_decay_block(text: str, pdg: int) -> tuple[float, dict[tuple[int, int], float]]:
@@ -149,9 +148,50 @@ _NEUTRAL_BOSONIC = {
     "WW": ((24, -24),),
     "ZZ": ((23, 23),),
 }
-H_BOSONIC = {**_NEUTRAL_BOSONIC, "hh": ((25, 25),)}
-A_BOSONIC = {**_NEUTRAL_BOSONIC, "Zh": ((23, 25),)}
-HP_BOSONIC = {"Wh": ((24, 25),)}
+# Decays into lighter Higgs bosons (DecayTable.cpp::print_decays). They open
+# whenever the spectrum is split -- in lmch (mA = mH+ = 60) h -> AA, H+H- take
+# 98% of the h width. W-+H+- is printed as both orderings, half the BR each.
+_INTO_SCALARS = {
+    "AA": ((36, 36),),
+    "HpHm": ((37, -37),),
+    "ZA": ((23, 36),),
+    "WHpm": ((24, -37), (37, -24)),
+}
+H_BOSONIC = {**_NEUTRAL_BOSONIC, "hh": ((25, 25),), **_INTO_SCALARS}
+A_BOSONIC = {**_NEUTRAL_BOSONIC, "Zh": ((23, 25),), "ZH": ((23, 35),),
+             "WHpm": _INTO_SCALARS["WHpm"]}
+HP_BOSONIC = {"Wh": ((24, 25),), "WH": ((24, 35),), "WA": ((24, 36),)}
+
+# (column tag, particle in _decay_tables, channels) for every Higgs, in the
+# order the BR columns are written.
+_PARTICLE_CHANNELS = (
+    ("H", "H", {**NEUTRAL_FF_CHANNELS, **H_BOSONIC}),
+    ("A", "A", {**NEUTRAL_FF_CHANNELS, **A_BOSONIC}),
+    ("C", "Hp", {**CHARGED_FF_CHANNELS, **HP_BOSONIC}),
+    ("h", "h", {**NEUTRAL_FF_CHANNELS, **H_BOSONIC}),
+)
+
+# --- Output columns -----------------------------------------------------------
+# Every BR calculation, Z2 or flavourful, returns exactly these keys, so every
+# BR CSV has the same layout. Derived from the channel tables rather than
+# listed by hand: a channel added above reaches every CSV automatically.
+WIDTH_COLUMNS = ["Gammah", "GammaH", "GammaA", "GammaCh", "GammaTop"]
+CHECK_COLUMNS = ["stability", "unitarity", "perturbativity"]
+BR_COLUMNS = (
+    WIDTH_COLUMNS
+    + [f"br_{tag}_{name}" for tag, _, channels in _PARTICLE_CHANNELS
+       for name in (*channels, "sum")]
+    + ["br_t_bC"]
+    + CHECK_COLUMNS
+)
+
+# Central value, VEGAS integration error, and (ggF only) the muR variation
+# SusHi already computes. See calc_xsec() for what the muR variation covers.
+XSEC_COLUMNS = (
+    [f"xsec_{x}_{m}{suf}" for x in ("h", "H", "A")
+     for m in ("gg", "bb") for suf in ("", "_mcerr")]
+    + [f"xsec_{x}_gg{suf}" for x in ("h", "H", "A") for suf in ("_murdn", "_murup")]
+)
 
 
 def _require_binary(binary: Path) -> None:
@@ -195,91 +235,52 @@ def _decay_tables(lha: str) -> dict[str, tuple[float, dict[tuple[int, int], floa
             (("top", 6), ("h", 25), ("H", 35), ("A", 36), ("Hp", 37))}
 
 
-def calc_point(mh, mH, mA, mHp, sba, l6, l7, m12_2, tb, yukawa_type) -> dict | None:
-    """Run CalcPhys for one parameter point. Returns dict of observables or None if invalid."""
-    lha = _run_lha(CALC_PHYS, lambda out: [
-        str(mh), str(mH), str(mA), str(mHp), str(sba),
-        str(l6), str(l7), str(m12_2), str(tb), str(int(yukawa_type)), out,
-    ])
-    if lha is None:
-        return None
+def _collect(lha: str) -> dict:
+    """Every width, BR and theory check in one LesHouches file.
 
+    Keys are exactly BR_COLUMNS. Every fermionic final state is reported,
+    including the flavour-violating ones off-diagonal rho switch on
+    (H -> bs, H+ -> mu nu_tau, ...); in a Z2 model those are simply 0. The
+    br_*_sum columns add up everything recorded for that particle: a value
+    below 1 means a channel is open that the channel tables do not name yet.
+    """
     tables = _decay_tables(lha)
-    _, br_top = tables["top"]
-    w_Hp, br_Hp = tables["Hp"]
-
-    return {
-        "width_A": tables["A"][0],
-        "width_H": tables["H"][0],
-        "width_Hp": w_Hp,
-        "br_t_Hpb": br_top.get((37, 5), 0.0),
-        "br_Hp_cs": _sum_br(br_Hp, CHARGED_FF_CHANNELS["cs"]),
-        "br_Hp_cb": _sum_br(br_Hp, CHARGED_FF_CHANNELS["cb"]),
-        "br_Hp_Wh": br_Hp.get((24, 25), 0.0),
-        "br_Hp_taunu": _sum_br(br_Hp, CHARGED_FF_CHANNELS["taunu"]),
-        **_parse_theory_checks(lha),
+    result = {
+        "Gammah": tables["h"][0], "GammaH": tables["H"][0],
+        "GammaA": tables["A"][0], "GammaCh": tables["Hp"][0],
+        "GammaTop": tables["top"][0],
+        "br_t_bC": tables["top"][1].get((37, 5), 0.0),
     }
+    for tag, particle, channels in _PARTICLE_CHANNELS:
+        brs = tables[particle][1]
+        total = 0.0
+        for name, pairs in channels.items():
+            br = _sum_br(brs, pairs)
+            result[f"br_{tag}_{name}"] = br
+            total += br
+        result[f"br_{tag}_sum"] = total
+    result.update(_parse_theory_checks(lha))
+    return result
 
 
 def calc_point_full(mh, mH, mA, mHp, sba, l6, l7, m12_2, tb, yukawa_type) -> dict | None:
-    """Like calc_point but returns all BRs for h, H, A, H+, top."""
+    """Run CalcPhys (Z2 Yukawa type 1-4) for one point; keys are BR_COLUMNS."""
     lha = _run_lha(CALC_PHYS, lambda out: [
         str(mh), str(mH), str(mA), str(mHp), str(sba),
         str(l6), str(l7), str(m12_2), str(tb), str(int(yukawa_type)), out,
     ])
-    if lha is None:
-        return None
-
-    tables = _decay_tables(lha)
-    _, br_top = tables["top"]
-    br_h, br_H, br_A, br_Hp = (tables[k][1] for k in ("h", "H", "A", "Hp"))
-    ff, cff = NEUTRAL_FF_CHANNELS, CHARGED_FF_CHANNELS
-
-    return {
-        "GammaH": tables["H"][0], "GammaA": tables["A"][0],
-        "Gammah": tables["h"][0], "GammaCh": tables["Hp"][0],
-        "GammaTop": tables["top"][0],
-        "br_H_ZZ": br_H.get((23, 23), 0.0),
-        "br_H_WW": br_H.get((24, -24), 0.0),
-        "br_H_tautau": _sum_br(br_H, ff["tautau"]),
-        "br_H_gammagamma": br_H.get((22, 22), 0.0),
-        "br_H_hh": br_H.get((25, 25), 0.0),
-        "br_H_tt": _sum_br(br_H, ff["tt"]),
-        "br_H_bb": _sum_br(br_H, ff["bb"]),
-        "br_h_ZZ": br_h.get((23, 23), 0.0),
-        "br_h_WW": br_h.get((24, -24), 0.0),
-        "br_h_tautau": _sum_br(br_h, ff["tautau"]),
-        "br_h_gammagamma": br_h.get((22, 22), 0.0),
-        "br_h_bb": _sum_br(br_h, ff["bb"]),
-        "br_A_tautau": _sum_br(br_A, ff["tautau"]),
-        "br_A_tt": _sum_br(br_A, ff["tt"]),
-        "br_A_Zh": br_A.get((23, 25), 0.0),
-        "br_A_bb": _sum_br(br_A, ff["bb"]),
-        "br_A_gammagamma": br_A.get((22, 22), 0.0),
-        "br_C_Wh": br_Hp.get((24, 25), 0.0),
-        "br_C_tb": _sum_br(br_Hp, cff["tb"]),
-        "br_C_cs": _sum_br(br_Hp, cff["cs"]),
-        "br_C_cb": _sum_br(br_Hp, cff["cb"]),
-        "br_C_taunu": _sum_br(br_Hp, cff["taunu"]),
-        "br_t_bC": br_top.get((37, 5), 0.0),
-        **_parse_theory_checks(lha),
-    }
+    return None if lha is None else _collect(lha)
 
 
 def calc_point_flavorful(mh, mH, mA, mHp, sba, l6, l7, m12_2, tb,
                          rho_up, rho_down, rho_lepton,
                          rho_up_off=(0, 0, 0), rho_down_off=(0, 0, 0),
                          rho_lepton_off=(0, 0, 0)) -> dict | None:
-    """Run CalcFlavorful with per-generation Yukawa rho values.
+    """Run CalcFlavorful with per-generation Yukawa rho; keys are BR_COLUMNS.
 
     rho_up = (rho_u, rho_c, rho_t)          diagonal
     rho_up_off = (rho_uc, rho_ut, rho_ct)   off-diagonal (flavor-violating)
     Same pattern for down and lepton.
-
-    Every fermionic final state is reported, including the flavour-violating
-    ones the off-diagonal rho switch on (H -> bs, H+ -> mu nu_tau, ...). The
-    br_*_sum columns add up everything recorded for that particle: a value
-    below 1 means a channel is open that this wrapper does not name yet.
     """
     lha = _run_lha(CALC_FLAVORFUL, lambda out: [
         str(mh), str(mH), str(mA), str(mHp), str(sba),
@@ -292,32 +293,7 @@ def calc_point_flavorful(mh, mH, mA, mHp, sba, l6, l7, m12_2, tb,
         *[str(r) for r in rho_down_off],
         *[str(r) for r in rho_lepton_off],
     ])
-    if lha is None:
-        return None
-
-    tables = _decay_tables(lha)
-    result = {
-        "Gammah": tables["h"][0], "GammaH": tables["H"][0],
-        "GammaA": tables["A"][0], "GammaCh": tables["Hp"][0],
-        "GammaTop": tables["top"][0],
-        "br_t_bC": tables["top"][1].get((37, 5), 0.0),
-    }
-
-    for tag, particle, bosonic in (("h", "h", H_BOSONIC),
-                                   ("H", "H", H_BOSONIC),
-                                   ("A", "A", A_BOSONIC),
-                                   ("C", "Hp", HP_BOSONIC)):
-        brs = tables[particle][1]
-        fermionic = CHARGED_FF_CHANNELS if particle == "Hp" else NEUTRAL_FF_CHANNELS
-        total = 0.0
-        for name, pairs in {**fermionic, **bosonic}.items():
-            br = _sum_br(brs, pairs)
-            result[f"br_{tag}_{name}"] = br
-            total += br
-        result[f"br_{tag}_sum"] = total
-
-    result.update(_parse_theory_checks(lha))
-    return result
+    return None if lha is None else _collect(lha)
 
 
 # --- SusHi wrapper ---
@@ -408,10 +384,10 @@ def _parse_sushi_block(text: str, block: str) -> dict[int, float]:
     return entries
 
 
-def calc_xsec(mh, mH, mA, mHp, sba, m12_2, tb, yukawa_type, sqrt_s=13600.0) -> dict | None:
+def calc_xsec(mh, mH, mA, mHp, sba, m12_2, tb, yukawa_type, sqrt_s=SQRT_S) -> dict | None:
     """Run SusHi for h, H, A and return ggF+bbH cross sections in pb.
 
-    Per Higgs and per production mode, returns
+    Per Higgs and per production mode, returns (keys are XSEC_COLUMNS)
 
         xsec_<X>_<gg|bb>         central value [pb]
         xsec_<X>_<gg|bb>_mcerr   VEGAS integration error [pb]
@@ -429,10 +405,9 @@ def calc_xsec(mh, mH, mA, mHp, sba, m12_2, tb, yukawa_type, sqrt_s=13600.0) -> d
 
     Note the top mass: SusHi uses its own SMINPUTS value (173.3 in
     SUSHI_TEMPLATE) for the production loops, while every branching ratio from
-    2HDMC uses MT_POLE = 172.5. Cross sections and BRs are therefore not on a
+    2HDMC uses constants.MT_POLE = 172.5. Cross sections and BRs are therefore not on a
     common m_t.
     """
-    import math
     _require_binary(SUSHI_BIN)
     env = os.environ.copy()
     env["LD_LIBRARY_PATH"] = f"{LHAPDF_PREFIX}/lib:{env.get('LD_LIBRARY_PATH', '')}"

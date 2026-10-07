@@ -1,26 +1,66 @@
-"""Shared plotting style and helpers."""
+"""Shared plotting: one figure type (BR vs a scan variable) for every scan."""
+
+from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
-import matplotlib.pyplot as plt
-from matplotlib.colors import LogNorm
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
 
-# Global color palette: consistent across all plots for same physics channel
+# One colour per final state, whichever particle decays into it.
 CHANNEL_COLORS = {
-    "bb": "#1f77b4",        # blue
-    "tautau": "#ff7f0e",    # orange
-    "tt": "#d62728",        # red
-    "hh": "#2ca02c",        # green
-    "WW": "#9467bd",        # purple
-    "ZZ": "#8c564b",        # brown
-    "gammagamma": "#e377c2", # pink
-    "Zh": "#2ca02c",        # green (same as hh — A has Zh where H has hh)
-    "tb": "#d62728",        # red
-    "taunu": "#ff7f0e",     # orange
-    "Wh": "#2ca02c",        # green
-    "cs": "#1f77b4",        # blue
-    "cb": "#9467bd",        # purple
-    "t_bC": "#7f7f7f",      # gray
+    "tt": "#d62728", "tc": "#ff9896", "cc": "#17becf",
+    "bb": "#1f77b4", "bs": "#c5b0d5", "ss": "#aec7e8",
+    "uu": "#393b79", "dd": "#5254a3",
+    "tautau": "#ff7f0e", "taumu": "#ffbb78", "mumu": "#bcbd22", "ee": "#dbdb8d",
+    "WW": "#9467bd", "ZZ": "#8c564b", "gammagamma": "#e377c2", "gg": "#7f7f7f",
+    "hh": "#2ca02c", "Zh": "#2ca02c",   # A has Zh where H has hh
+    "tb": "#d62728", "ts": "#ff9896", "td": "#c49c94",
+    "cs": "#1f77b4", "cb": "#9467bd", "cd": "#aec7e8",
+    "taunu": "#ff7f0e", "munu": "#bcbd22", "enu": "#dbdb8d",
+    "Wh": "#2ca02c", "t_bC": "#7f7f7f",
+    "AA": "#e7969c", "HpHm": "#843c39", "ZA": "#ad494a", "ZH": "#ad494a",
+    "WHpm": "#d6616b", "WH": "#ad494a", "WA": "#e7969c",
 }
+
+PARTICLE_LATEX = {"h": "h", "H": "H", "A": "A", "C": r"H^\pm"}
+# Particle tag as written in file names.
+PARTICLE_FILE = {"h": "h", "H": "H", "A": "A", "C": "Hpm"}
+
+_STATE_LATEX = {
+    "tt": r"t\bar{t}", "cc": r"c\bar{c}", "uu": r"u\bar{u}",
+    "bb": r"b\bar{b}", "ss": r"s\bar{s}", "dd": r"d\bar{d}",
+    "bs": r"b\bar{s}", "tautau": r"\tau\tau", "taumu": r"\tau\mu",
+    "mumu": r"\mu\mu", "ee": r"ee", "gammagamma": r"\gamma\gamma",
+    "Zgamma": r"Z\gamma", "tb": r"t\bar{b}", "ts": r"t\bar{s}", "td": r"t\bar{d}",
+    "cs": r"c\bar{s}", "cb": r"c\bar{b}", "cd": r"c\bar{d}",
+    "taunu": r"\tau\nu", "munu": r"\mu\nu", "enu": r"e\nu",
+    "HpHm": r"H^+H^-", "WHpm": r"W^\mp H^\pm",
+}
+
+AXIS_LATEX = {"mA": r"$m_A$ [GeV]", "tanb": r"$\tan\beta$", "cba": r"$\cos(\beta-\alpha)$"}
+
+
+def value_label(axis: str, value: float) -> str:
+    """('tanb', 10) -> '$\\tan\\beta=10$'."""
+    label = AXIS_LATEX.get(axis, axis)
+    if label.startswith("$") and label.endswith("$"):
+        return f"{label[:-1]}={value:g}$"
+    return f"{axis}={value:g}"
+
+
+def channel_label(column: str) -> str:
+    """'br_H_bb' -> '$H\\to b\\bar{b}$'."""
+    if column == "br_t_bC":
+        return r"BR($t\to H^+b$)"
+    _, tag, state = column.split("_", 2)
+    return rf"${PARTICLE_LATEX[tag]}\to {_STATE_LATEX.get(state, state)}$"
+
+
+def channel_color(column: str) -> str:
+    key = "t_bC" if column == "br_t_bC" else column.split("_", 2)[2]
+    return CHANNEL_COLORS.get(key, "black")
 
 
 def set_style():
@@ -40,81 +80,95 @@ def set_style():
     })
 
 
-def plot_heatmap(x, y, z, xlabel, ylabel, zlabel, title, outpath, log_z=False):
-    set_style()
-    fig, ax = plt.subplots()
-    xu, yu = np.unique(x), np.unique(y)
-    Z = np.full((len(yu), len(xu)), np.nan)
-    xi = np.searchsorted(xu, x)
-    yi = np.searchsorted(yu, y)
-    Z[yi, xi] = z
-    norm = LogNorm() if log_z else None
-    im = ax.pcolormesh(xu, yu, Z, shading="nearest", norm=norm)
-    fig.colorbar(im, ax=ax, label=zlabel)
-    ax.set_xlabel(xlabel)
-    ax.set_ylabel(ylabel)
-    ax.set_title(title)
-    fig.savefig(outpath, format="png")
-    plt.close(fig)
+@dataclass(frozen=True)
+class Figure:
+    """BR of one particle vs ``x``; one figure per value of ``per`` (or one in all).
 
-
-def plot_comparison(x_list, y_ours_list, y_atlas_list, labels,
-                    xlabel, ylabel, title, outpath):
-    """Overlay plot with ratio panel. Each list element = one curve."""
-    set_style()
-    fig, (ax_top, ax_bot) = plt.subplots(2, 1, height_ratios=[3, 1],
-                                          sharex=True, figsize=(8, 7))
-    fig.subplots_adjust(hspace=0.05)
-    colors = plt.cm.tab10(np.linspace(0, 1, len(labels)))
-    for i, (x, yo, ya, lab) in enumerate(zip(x_list, y_ours_list, y_atlas_list, labels)):
-        ax_top.plot(x, yo, "o-", color=colors[i], ms=3, label=f"{lab} (ours)")
-        ax_top.plot(x, ya, "x--", color=colors[i], ms=4, label=f"{lab} (ATLAS)")
-        mask = np.asarray(ya) != 0
-        ratio = np.where(mask, np.asarray(yo) / np.asarray(ya), 1.0)
-        ax_bot.plot(np.asarray(x)[mask], ratio[mask], "o-", color=colors[i], ms=3)
-    ax_top.set_ylabel(ylabel)
-    ax_top.set_title(title)
-    ax_top.legend(ncol=2)
-    ax_bot.axhline(1, color="k", ls="--", lw=0.8)
-    ax_bot.set_xlabel(xlabel)
-    ax_bot.set_ylabel("Ours / ATLAS")
-    ax_bot.set_ylim(0.995, 1.005)
-    fig.savefig(outpath, format="png")
-    plt.close(fig)
-
-
-def plot_br_lines(x, curves, xlabel, ylabel, title, outpath,
-                  log_y=False, vlines=None):
-    """Multi-curve line plot for BR vs mass.
-
-    Parameters
-    ----------
-    x : array-like
-    curves : list of (y_array, label, color)
-        Curves that are all-zero are shown as gray "(=0)" in legend.
-    vlines : list of (x_val, label) or None
+    With several models the figure gets one panel per model.
     """
-    set_style()
-    fig, ax = plt.subplots()
-    for y, label, color in curves:
-        y = np.asarray(y)
+    particle: str                  # column tag: h, H, A, C
+    channels: tuple[str, ...]      # CSV columns to draw
+    x: str = "mA"
+    per: str | None = "tanb"
+    logy: bool = False
+    vlines: tuple[float, ...] = ()  # dotted vertical lines, e.g. m_t
+
+    def filename(self, per_value=None, model=None) -> str:
+        name = f"br_{PARTICLE_FILE[self.particle]}_vs_{self.x}"
+        if self.per is not None:
+            name += f"_{self.per}{per_value:g}"
+        if model is not None:
+            name += f"_{model}"
+        return name + ".png"
+
+
+_THEORY_CHECKS = ("stability", "unitarity", "perturbativity")
+
+
+def _shade_failed_checks(ax, x, data):
+    """Shade x where the point fails a tree-level theory check.
+
+    The calculators happily return branching ratios for points that are not
+    theoretically consistent; without this they look like the rest of the curve.
+    """
+    failed = np.zeros(len(data), dtype=bool)
+    for check in _THEORY_CHECKS:
+        failed |= data[check] == 0
+    labelled = False
+    for i in np.where(failed)[0]:
+        lo = x[i - 1] if i > 0 else x[i]
+        hi = x[i + 1] if i + 1 < len(x) else x[i]
+        ax.axvspan(0.5 * (lo + x[i]), 0.5 * (x[i] + hi), color="firebrick",
+                   alpha=0.12, lw=0, label=None if labelled else "fails theory check")
+        labelled = True
+
+
+def _draw_panel(ax, fig_spec: Figure, data):
+    order = np.argsort(data[fig_spec.x])
+    data = data[order]
+    x = data[fig_spec.x]
+    for col in fig_spec.channels:
+        y = data[col]
+        label = channel_label(col)
         if y.max() < 1e-15:
             ax.plot([], [], "-", color="lightgray", lw=1, label=f"{label} (=0)")
             continue
-        ax.plot(x, y, "-", color=color, lw=1.8, label=label)
-    if vlines:
-        for xv, lab in vlines:
-            ax.axvline(xv, color="gray", ls="--", lw=0.9, alpha=0.7)
-            ax.text(xv + 2, ax.get_ylim()[1] * 0.8, lab,
-                    fontsize=10, color="gray", va="top")
-    if log_y:
+        ls = "--" if col == "br_t_bC" else "-"
+        ax.plot(x, y, ls, color=channel_color(col), lw=1.8, label=label)
+    _shade_failed_checks(ax, x, data)
+    for xv in fig_spec.vlines:
+        ax.axvline(xv, color="gray", ls=":", lw=0.9, alpha=0.7)
+    if fig_spec.logy:
         ax.set_yscale("log")
-        ax.set_ylim(bottom=1e-4)
+        ax.set_ylim(1e-4, 1.5)
     else:
         ax.set_ylim(-0.02, 1.05)
-    ax.set_xlabel(xlabel)
-    ax.set_ylabel(ylabel)
-    ax.set_title(title)
-    ax.legend(loc="best", fontsize=11, ncol=2)
-    fig.savefig(outpath, format="png")
+    ax.set_xlim(x.min(), x.max())
+    ax.grid(alpha=0.3)
+
+
+def draw(fig_spec: Figure, panels: dict, title: str, outpath: Path):
+    """Draw one figure. ``panels`` maps panel title -> structured array (already
+    restricted to the ``per`` value); a single panel gets no panel title."""
+    set_style()
+    n = len(panels)
+    ncols = 1 if n == 1 else 2
+    nrows = -(-n // ncols)
+    size = (10, 7) if n == 1 else (14, 5 * nrows)
+    fig, axes = plt.subplots(nrows, ncols, figsize=size, sharex=True, sharey=True,
+                             squeeze=False)
+    for ax in axes.flat[n:]:
+        ax.set_visible(False)
+    for ax, (panel_title, data) in zip(axes.flat, panels.items()):
+        _draw_panel(ax, fig_spec, data)
+        if n > 1:
+            ax.set_title(panel_title, fontsize=14)
+    for ax in axes[-1]:
+        ax.set_xlabel(AXIS_LATEX.get(fig_spec.x, fig_spec.x))
+    for ax in axes[:, 0]:
+        ax.set_ylabel("BR")
+    axes[0, 0].legend(fontsize=9 if n > 1 else 10, ncol=2, loc="best")
+    fig.suptitle(title, fontsize=15)
+    outpath.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(outpath, format="png", dpi=300)
     plt.close(fig)
